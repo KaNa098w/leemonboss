@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/error/app_exception.dart';
 import '../../../core/utils/device_name_resolver.dart';
+import '../../../domain/usecases/delete_account_use_case.dart';
 import '../../../domain/usecases/login_director_use_case.dart';
 import '../../../domain/usecases/logout_use_case.dart';
 import '../../../domain/usecases/restore_session_use_case.dart';
@@ -11,14 +12,17 @@ class SessionCubit extends Cubit<SessionState> {
     required RestoreSessionUseCase restoreSessionUseCase,
     required LoginDirectorUseCase loginDirectorUseCase,
     required LogoutUseCase logoutUseCase,
-  })  : _restoreSessionUseCase = restoreSessionUseCase,
-        _loginDirectorUseCase = loginDirectorUseCase,
-        _logoutUseCase = logoutUseCase,
-        super(const SessionState.checking());
+    required DeleteAccountUseCase deleteAccountUseCase,
+  }) : _restoreSessionUseCase = restoreSessionUseCase,
+       _loginDirectorUseCase = loginDirectorUseCase,
+       _logoutUseCase = logoutUseCase,
+       _deleteAccountUseCase = deleteAccountUseCase,
+       super(const SessionState.checking());
 
   final RestoreSessionUseCase _restoreSessionUseCase;
   final LoginDirectorUseCase _loginDirectorUseCase;
   final LogoutUseCase _logoutUseCase;
+  final DeleteAccountUseCase _deleteAccountUseCase;
 
   Future<void> restoreSession() async {
     emit(const SessionState.checking());
@@ -39,14 +43,11 @@ class SessionCubit extends Cubit<SessionState> {
     }
   }
 
-  Future<void> login({
-    required String email,
-    required String password,
-  }) async {
+  Future<void> login({required String login, required String password}) async {
     emit(const SessionState.authenticating());
     try {
       final user = await _loginDirectorUseCase(
-        email: email.trim(),
+        login: login.trim(),
         password: password,
         deviceName: resolveDeviceName(),
       );
@@ -64,6 +65,11 @@ class SessionCubit extends Cubit<SessionState> {
 
   Future<void> logout() async {
     await _logoutUseCase();
+    emit(const SessionState.unauthenticated());
+  }
+
+  Future<void> deleteAccount() async {
+    await _deleteAccountUseCase();
     emit(const SessionState.unauthenticated());
   }
 

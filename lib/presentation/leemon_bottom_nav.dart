@@ -94,9 +94,7 @@ class _BottomNavItemWidget extends StatelessWidget {
             duration: const Duration(milliseconds: 180),
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: isActive
-                  ? const Color(0xFFE8F0EA)
-                  : Colors.transparent,
+              color: Colors.transparent,
               borderRadius: BorderRadius.circular(14),
             ),
             child: SvgPicture.asset(
@@ -109,9 +107,7 @@ class _BottomNavItemWidget extends StatelessWidget {
           Text(
             item.label,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: isActive
-                  ? AppColors.primary
-                  : const Color(0xFF74837A),
+              color: isActive ? AppColors.primary : const Color(0xFF74837A),
               fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
             ),
           ),

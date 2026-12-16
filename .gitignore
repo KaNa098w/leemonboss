@@ -43,3 +43,17 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Android release signing
+/android/key.properties
+/android/app/*.jks
+/android/app/*.keystore
+
+# Release credentials and generated output
+/fastlane/.env
+/fastlane/.env.*
+!/fastlane/.env.example
+/fastlane/report.xml
+/fastlane/Preview.html
+/fastlane/test_output/
+*.p8

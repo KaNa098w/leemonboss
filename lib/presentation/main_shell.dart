@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:leemon_boss/presentation/dashboard/dashboard_page.dart';
 import 'package:leemon_boss/presentation/leemon_bottom_nav.dart';
 import '../core/di/injection.dart';
+import '../core/network/api_environment_service.dart';
+import '../data/datasources/local/organization_selection_local_data_source.dart';
 import '../domain/entities/director_store.dart';
 import '../domain/entities/director_user.dart';
 import 'dashboard/cubit/dashboard_cubit.dart';
@@ -28,6 +30,11 @@ class _MainShellState extends State<MainShell> {
   void initState() {
     super.initState();
     _dashboardCubit = DashboardCubit(
+      organizationSelection: OrganizationSelectionLocalDataSource(
+        getIt(),
+        scope:
+            '${getIt<ApiEnvironmentService>().current.key}:${widget.user.id}',
+      ),
       getDirectorFiltersUseCase: getIt(),
       getDirectorDashboardUseCase: getIt(),
     )..load();
@@ -53,7 +60,10 @@ class _MainShellState extends State<MainShell> {
         title: BlocBuilder<DashboardCubit, DashboardState>(
           bloc: _dashboardCubit,
           builder: (context, state) {
-            final label = state.selectedStore?.name ?? 'Все заведения';
+            final label =
+                state.selectedStore?.name ??
+                state.selectedOrganization?.name ??
+                'Выберите организацию';
             return InkWell(
               key: _storePickerKey,
               borderRadius: BorderRadius.circular(12),
@@ -204,7 +214,7 @@ class _MainShellState extends State<MainShell> {
       items: [
         _storeMenuItem(
           context,
-          label: 'Все заведения',
+          label: state.selectedOrganization?.name ?? 'Выберите организацию',
           selected: state.selectedStore == null,
           value: const _StorePickerSelection.all(),
         ),

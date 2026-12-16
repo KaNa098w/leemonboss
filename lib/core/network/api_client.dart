@@ -15,12 +15,10 @@ class ApiClient {
   static BaseOptions _baseOptions() {
     return BaseOptions(
       baseUrl: AppConfig.baseUrl,
-      connectTimeout: const Duration(seconds: 40),
-      receiveTimeout: const Duration(seconds: 40),
-      sendTimeout: const Duration(seconds: 40),
-      headers: const {
-        'Accept': 'application/json',
-      },
+      connectTimeout: const Duration(seconds: 90),
+      receiveTimeout: const Duration(seconds: 90),
+      sendTimeout: const Duration(seconds: 90),
+      headers: const {'Accept': 'application/json'},
     );
   }
 }
@@ -29,48 +27,42 @@ class _ConsoleLoggingInterceptor extends Interceptor {
   static const JsonEncoder _prettyEncoder = JsonEncoder.withIndent('  ');
 
   @override
-  void onRequest(
-    RequestOptions options,
-    RequestInterceptorHandler handler,
-  ) {
-    _printBlock(
-      [
-        'REQUEST',
-        '${options.method} ${options.baseUrl}${options.path}',
-        if (options.queryParameters.isNotEmpty)
-          'query: ${_formatData(options.queryParameters)}',
-        if (options.headers.isNotEmpty)
-          'headers: ${_formatData(_maskHeaders(options.headers))}',
-        if (options.data != null) 'body: ${_formatData(options.data)}',
-      ],
-    );
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    _printBlock([
+      'REQUEST',
+      '${options.method} ${options.baseUrl}${options.path}',
+      if (options.queryParameters.isNotEmpty)
+        'query: ${_formatData(options.queryParameters)}',
+      if (options.headers.isNotEmpty)
+        'headers: ${_formatData(_maskHeaders(options.headers))}',
+      if (options.data != null) 'body: ${_formatData(options.data)}',
+    ]);
     super.onRequest(options, handler);
   }
 
   @override
-  void onResponse(Response<dynamic> response, ResponseInterceptorHandler handler) {
-    _printBlock(
-      [
-        'RESPONSE',
-        '${response.requestOptions.method} ${response.requestOptions.baseUrl}${response.requestOptions.path}',
-        'statusCode: ${response.statusCode ?? 'N/A'}',
-        'responseBody: ${_formatData(response.data)}',
-      ],
-    );
+  void onResponse(
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) {
+    _printBlock([
+      'RESPONSE',
+      '${response.requestOptions.method} ${response.requestOptions.baseUrl}${response.requestOptions.path}',
+      'statusCode: ${response.statusCode ?? 'N/A'}',
+      'responseBody: ${_formatData(response.data)}',
+    ]);
     super.onResponse(response, handler);
   }
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    _printBlock(
-      [
-        'ERROR',
-        '${err.requestOptions.method} ${err.requestOptions.baseUrl}${err.requestOptions.path}',
-        'statusCode: ${err.response?.statusCode ?? 'N/A'}',
-        'message: ${err.message}',
-        'responseBody: ${_formatData(err.response?.data)}',
-      ],
-    );
+    _printBlock([
+      'ERROR',
+      '${err.requestOptions.method} ${err.requestOptions.baseUrl}${err.requestOptions.path}',
+      'statusCode: ${err.response?.statusCode ?? 'N/A'}',
+      'message: ${err.message}',
+      'responseBody: ${_formatData(err.response?.data)}',
+    ]);
     super.onError(err, handler);
   }
 
@@ -105,8 +97,7 @@ class _ConsoleLoggingInterceptor extends Interceptor {
   }
 
   static void _printBlock(List<String> lines) {
-    final message = StringBuffer()
-      ..writeln('========== API LOG ==========');
+    final message = StringBuffer()..writeln('========== API LOG ==========');
     for (final line in lines) {
       message.writeln(line);
     }

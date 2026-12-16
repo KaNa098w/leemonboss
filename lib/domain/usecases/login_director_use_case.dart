@@ -7,12 +7,12 @@ class LoginDirectorUseCase {
   final AuthRepository _repository;
 
   Future<DirectorUser> call({
-    required String email,
+    required String login,
     required String password,
     required String deviceName,
   }) {
     return _repository.login(
-      email: email,
+      login: login,
       password: password,
       deviceName: deviceName,
     );

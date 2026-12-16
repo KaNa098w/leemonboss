@@ -7,8 +7,8 @@ class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl({
     required AuthLocalDataSource localDataSource,
     required DirectorAuthRemoteDataSource remoteDataSource,
-  })  : _localDataSource = localDataSource,
-        _remoteDataSource = remoteDataSource;
+  }) : _localDataSource = localDataSource,
+       _remoteDataSource = remoteDataSource;
 
   final AuthLocalDataSource _localDataSource;
   final DirectorAuthRemoteDataSource _remoteDataSource;
@@ -27,16 +27,21 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<void> deleteAccount() async {
+    await _localDataSource.clearToken();
+  }
+
+  @override
   Future<String?> getSavedToken() => _localDataSource.getToken();
 
   @override
   Future<DirectorUser> login({
-    required String email,
+    required String login,
     required String password,
     required String deviceName,
   }) async {
     final response = await _remoteDataSource.login(
-      email: email,
+      login: login,
       password: password,
       deviceName: deviceName,
     );

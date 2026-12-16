@@ -6,12 +6,14 @@ import 'package:leemon_boss/presentation/dashboard/widgets/formaters.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../domain/entities/dashboard_chart_point.dart';
+import '../../../domain/entities/dashboard_period.dart';
 import 'empty_stub.dart';
 
 class RevenueChart extends StatelessWidget {
-  const RevenueChart({super.key, required this.points});
+  const RevenueChart({super.key, required this.points, required this.period});
 
   final List<DashboardChartPoint> points;
+  final DashboardPeriod period;
 
   @override
   Widget build(BuildContext context) {
@@ -90,7 +92,10 @@ class RevenueChart extends StatelessWidget {
                         return const SizedBox.shrink();
                       }
 
-                      final label = formatChartAxisLabel(points[i].label);
+                      final label =
+                          period == DashboardPeriod.week
+                              ? _formatWeekRange(points[i].label)
+                              : formatChartAxisLabel(points[i].label);
 
                       return Padding(
                         padding: const EdgeInsets.only(top: 6),
@@ -170,5 +175,14 @@ class RevenueChart extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _formatWeekRange(String value) {
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) {
+      return value;
+    }
+    final end = parsed.add(const Duration(days: 6));
+    return '${parsed.day} - ${end.day}';
   }
 }

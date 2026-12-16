@@ -27,9 +27,8 @@ class ApiEnvironmentService {
   String get baseUrl => _apiClient.dio.options.baseUrl;
 
   Future<void> load() async {
-    final saved = await _storage.read(key: _environmentKey);
-    final environment = _environmentFromKey(saved);
-    _apply(environment);
+    final savedKey = await _storage.read(key: _environmentKey);
+    _apply(_environmentFromKey(savedKey) ?? ApiEnvironment.production);
   }
 
   Future<void> setEnvironment(ApiEnvironment environment) async {
@@ -42,20 +41,23 @@ class ApiEnvironmentService {
     _apiClient.dio.options.baseUrl = environment.baseUrl;
   }
 
-  static ApiEnvironment _environmentFromKey(String? value) {
-    for (final environment in ApiEnvironment.values) {
-      if (environment.key == value) {
-        return environment;
-      }
-    }
-    return _environmentFromBaseUrl(AppConfig.baseUrl);
-  }
-
   static ApiEnvironment _environmentFromBaseUrl(String value) {
     final normalized = value.toLowerCase();
     if (normalized.contains('stage.leemon.kz')) {
       return ApiEnvironment.stage;
     }
     return ApiEnvironment.production;
+  }
+
+  static ApiEnvironment? _environmentFromKey(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return null;
+    }
+    for (final environment in ApiEnvironment.values) {
+      if (environment.key == value) {
+        return environment;
+      }
+    }
+    return null;
   }
 }

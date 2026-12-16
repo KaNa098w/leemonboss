@@ -1,0 +1,193 @@
+require 'pathname'
+require 'shellwords'
+require 'json'
+
+ROOT = File.expand_path('..', __dir__)
+CONFIG = JSON.parse(File.read(File.join(__dir__, 'release.json')))
+IOS_APP_ID = CONFIG.fetch('ios_app_id')
+ANDROID_APP_ID = CONFIG.fetch('android_app_id')
+
+def required_env(name)
+  value = ENV[name].to_s.strip
+  UI.user_error!("Не задан #{name}. См. fastlane/.env.example") if value.empty?
+  value
+end
+
+def credential_file(name)
+  path = File.expand_path(required_env(name), ROOT)
+  UI.user_error!("Не найден файл для #{name}") unless File.file?(path)
+  path
+end
+
+def apple_key
+  app_store_connect_api_key(
+    key_id: required_env('ASC_KEY_ID'),
+    issuer_id: required_env('ASC_ISSUER_ID'),
+    key_filepath: credential_file('ASC_KEY_FILE'),
+    in_house: false
+  )
+end
+
+def app_version
+  match = File.binread(File.join(ROOT, 'pubspec.yaml')).match(/^version: (\d+\.\d+\.\d+)\+(\d+)\r?$/)
+  UI.user_error!('Ожидается version: x.y.z+N в pubspec.yaml') unless match
+  [match[1], match[2].to_i]
+end
+
+def in_project(command)
+  Dir.chdir(ROOT) { sh(command) }
+end
+
+def validate_credentials
+  credential_file('PLAY_JSON_KEY_FILE')
+  credential_file('ASC_KEY_FILE')
+  required_env('ASC_KEY_ID')
+  required_env('ASC_ISSUER_ID')
+end
+
+def validate_android_signing
+  path = File.join(ROOT, 'android/key.properties')
+  UI.user_error!('Нет android/key.properties для release-подписи') unless File.file?(path)
+  props = File.readlines(path).reject { |l| l.strip.start_with?('#') }.filter_map do |line|
+    key, value = line.strip.split('=', 2)
+    [key, value] if value
+  end.to_h
+  %w[storeFile storePassword keyAlias keyPassword].each do |key|
+    UI.user_error!("Не заполнено поле Android signing: #{key}") if props[key].to_s.empty?
+  end
+  store = File.expand_path(props['storeFile'], File.join(ROOT, 'android/app'))
+  UI.user_error!('Не найден release-keystore Android') unless File.file?(store)
+end
+
+def check_code
+  in_project('flutter pub get')
+  in_project('flutter analyze --no-fatal-infos --no-fatal-warnings')
+  in_project('flutter test') if Dir.exist?(File.join(ROOT, 'test'))
+end
+
+def build_binaries
+  validate_android_signing
+  in_project('flutter build appbundle --release')
+  in_project('flutter build ipa --release --export-method app-store')
+end
+
+def ipa_file
+  paths = Dir[File.join(ROOT, 'build/ios/ipa/*.ipa')]
+  UI.user_error!('Ожидается ровно один IPA в build/ios/ipa') unless paths.length == 1
+  paths.first
+end
+
+def upload_binaries(destination, api)
+  upload_to_play_store(
+    package_name: ANDROID_APP_ID,
+    json_key: credential_file('PLAY_JSON_KEY_FILE'),
+    aab: File.join(ROOT, 'build/app/outputs/bundle/release/app-release.aab'),
+    track: destination == 'production' ? 'production' : 'internal',
+    release_status: 'completed',
+    skip_upload_metadata: true,
+    skip_upload_images: true,
+    skip_upload_screenshots: true,
+    skip_upload_changelogs: true
+  )
+  if destination == 'production'
+    # Ответы об encryption / advertising задаются владельцем приложения.
+    info = JSON.parse(File.read(credential_file('ASC_SUBMISSION_INFO_FILE')))
+    upload_to_app_store(
+      api_key: api, app_identifier: IOS_APP_ID, ipa: ipa_file,
+      skip_metadata: true, skip_screenshots: true,
+      submit_for_review: true, automatic_release: true,
+      submission_information: info,
+      run_precheck_before_submit: false, force: true
+    )
+  else
+    upload_to_testflight(
+      api_key: api, app_identifier: IOS_APP_ID, ipa: ipa_file,
+      skip_waiting_for_build_processing: true,
+      distribute_external: false
+    )
+  end
+end
+
+desc 'Локальная проверка настроек без сборки и загрузки'
+lane :doctor do
+  version, number = app_version
+  UI.message("#{CONFIG.fetch('name')} #{version} (#{number}); iOS #{IOS_APP_ID}; Android #{ANDROID_APP_ID}")
+  %w[flutter xcodebuild].each { |tool| in_project("command -v #{tool}") }
+  %w[PLAY_JSON_KEY_FILE ASC_KEY_FILE].each do |name|
+    value = ENV[name].to_s
+    exists = !value.empty? && File.file?(File.expand_path(value, ROOT))
+    UI.message("#{name}: #{exists ? 'готов' : 'не настроен'}")
+  end
+  %w[ASC_KEY_ID ASC_ISSUER_ID].each do |name|
+    UI.message("#{name}: #{ENV[name].to_s.empty? ? 'не настроен' : 'задан'}")
+  end
+  in_project('security find-identity -v -p codesigning')
+end
+
+desc 'Список приложений, доступных Apple-ключу'
+lane :apple_apps do
+  key = apple_key
+  Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(**key.reject { |k, _| k == :in_house })
+  Spaceship::ConnectAPI::App.all.each do |app|
+    UI.message("APPLE_APP | #{app.name} | #{app.bundle_id} | #{app.id}")
+  end
+end
+
+desc 'Проверить доступ Apple к приложению без загрузки'
+lane :verify_apple do
+  latest = latest_testflight_build_number(
+    api_key: apple_key, app_identifier: IOS_APP_ID, initial_build_number: 0
+  )
+  UI.message("App Store Connect: последняя TestFlight-сборка #{latest}")
+end
+
+desc 'Проверка доступа и последних номеров сборок в магазинах'
+lane :verify_access do
+  validate_credentials
+  api = apple_key
+  %w[internal alpha beta production].each do |track|
+    codes = google_play_track_version_codes(
+      package_name: ANDROID_APP_ID, json_key: credential_file('PLAY_JSON_KEY_FILE'), track: track
+    )
+    UI.message("Google Play #{track}: #{codes.join(', ')}")
+  end
+  latest = latest_testflight_build_number(api_key: api, app_identifier: IOS_APP_ID, initial_build_number: 0)
+  UI.message("App Store Connect: последняя TestFlight-сборка #{latest}")
+end
+
+desc 'Проверить код и собрать AAB + IPA с текущей версией'
+lane :build do
+  check_code
+  build_binaries
+end
+
+desc 'Повысить версию, проверить, собрать и отправить. destination:testing|production'
+lane :release do |options|
+  destination = options[:destination] || 'testing'
+  UI.user_error!('destination должен быть testing или production') unless %w[testing production].include?(destination)
+  validate_credentials
+  validate_android_signing
+  if destination == 'production'
+    JSON.parse(File.read(credential_file('ASC_SUBMISSION_INFO_FILE')))
+  end
+  api = apple_key
+  current_version, current_number = app_version
+  version = options[:version] || current_version.sub(/\d+$/) { |patch| (patch.to_i + 1).to_s }
+  UI.user_error!('version должна иметь формат x.y.z') unless version.match?(/\A\d+\.\d+\.\d+\z/)
+  play_numbers = %w[internal alpha beta production].flat_map do |track|
+    google_play_track_version_codes(package_name: ANDROID_APP_ID, json_key: credential_file('PLAY_JSON_KEY_FILE'), track: track)
+  end
+  apple_number = latest_testflight_build_number(api_key: api, app_identifier: IOS_APP_ID, initial_build_number: 0)
+  remote_version = Actions.lane_context[SharedValues::LATEST_TESTFLIGHT_VERSION]
+  if remote_version && Gem::Version.new(version) < Gem::Version.new(remote_version)
+    UI.user_error!("Версия #{version} ниже последней версии Apple #{remote_version}")
+  end
+  build_number = ([current_number, apple_number.to_i] + play_numbers.map(&:to_i)).max + 1
+  check_code
+  path = File.join(ROOT, 'pubspec.yaml')
+  contents = File.binread(path)
+  File.binwrite(path, contents.sub(/^version: [^\r\n]+/, "version: #{version}+#{build_number}"))
+  UI.message("Выпуск #{version}+#{build_number} → #{destination}")
+  build_binaries
+  upload_binaries(destination, api)
+end

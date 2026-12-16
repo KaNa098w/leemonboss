@@ -27,10 +27,8 @@ class DashboardQuery extends Equatable {
       'period': period.queryValue,
       if (period == DashboardPeriod.date && date != null)
         'date': formatter.format(date!),
-      if (period == DashboardPeriod.custom && from != null)
-        'from': formatter.format(from!),
-      if (period == DashboardPeriod.custom && to != null)
-        'to': formatter.format(to!),
+      if (from != null) 'from': formatter.format(from!),
+      if (to != null) 'to': formatter.format(to!),
     };
   }
 

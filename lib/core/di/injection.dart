@@ -7,6 +7,7 @@ import '../../data/repositories/auth_repository_impl.dart';
 import '../../data/repositories/director_repository_impl.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../domain/repositories/director_repository.dart';
+import '../../domain/usecases/delete_account_use_case.dart';
 import '../../domain/usecases/get_director_dashboard_use_case.dart';
 import '../../domain/usecases/get_director_filters_use_case.dart';
 import '../../domain/usecases/login_director_use_case.dart';
@@ -44,6 +45,7 @@ Future<void> configureDependencies() async {
     ..registerLazySingleton(() => LoginDirectorUseCase(getIt()))
     ..registerLazySingleton(() => RestoreSessionUseCase(getIt()))
     ..registerLazySingleton(() => LogoutUseCase(getIt()))
+    ..registerLazySingleton(() => DeleteAccountUseCase(getIt()))
     ..registerLazySingleton(() => GetDirectorFiltersUseCase(getIt()))
     ..registerLazySingleton(() => GetDirectorDashboardUseCase(getIt()));
 

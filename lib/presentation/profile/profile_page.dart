@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../core/error/app_exception.dart';
 import '../../domain/entities/director_organization.dart';
 import '../../domain/entities/director_user.dart';
 import '../auth/cubit/session_cubit.dart';
 import '../dashboard/cubit/dashboard_cubit.dart';
 import '../dashboard/cubit/dashboard_state.dart';
 
-class ProfilePage extends StatelessWidget {
+class ProfilePage extends StatefulWidget {
   const ProfilePage({
     super.key,
     required this.user,
@@ -17,7 +18,17 @@ class ProfilePage extends StatelessWidget {
   final DashboardCubit dashboardCubit;
 
   @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  bool _isDeletingAccount = false;
+
+  @override
   Widget build(BuildContext context) {
+    final user = widget.user;
+    final dashboardCubit = widget.dashboardCubit;
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -78,23 +89,21 @@ class ProfilePage extends StatelessWidget {
                   value:
                       user.roles.isEmpty ? 'Не указано' : user.roles.join(', '),
                 ),
-             
               ],
             ),
-            if (user.organizations.isNotEmpty) ...[
-              const SizedBox(height: 22),
-              _OrganizationsSection(user: user),
-            ],
             const SizedBox(height: 28),
             SizedBox(
               height: 50,
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: () async {
-                  final navigator = Navigator.of(context);
-                  await context.read<SessionCubit>().logout();
-                  navigator.popUntil((route) => route.isFirst);
-                },
+                onPressed:
+                    _isDeletingAccount
+                        ? null
+                        : () async {
+                          final navigator = Navigator.of(context);
+                          await context.read<SessionCubit>().logout();
+                          navigator.popUntil((route) => route.isFirst);
+                        },
                 icon: const Icon(Icons.logout_rounded, size: 22),
                 label: const Text(
                   'Выйти',
@@ -109,8 +118,127 @@ class ProfilePage extends StatelessWidget {
                 ),
               ),
             ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 50,
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _isDeletingAccount ? null : _startAccountDeletion,
+                icon:
+                    _isDeletingAccount
+                        ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                        : const Icon(Icons.delete_forever_rounded, size: 22),
+                label: Text(
+                  _isDeletingAccount ? 'Удаляем аккаунт...' : 'Удалить аккаунт',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFE53935),
+                  side: const BorderSide(color: Color(0xFFE53935)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _startAccountDeletion() async {
+    final firstConfirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Удалить аккаунт?'),
+            content: const Text(
+              'Аккаунт и связанные с ним данные будут удалены без возможности восстановления.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Отмена'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFE53935),
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Продолжить'),
+              ),
+            ],
+          ),
+    );
+
+    if (firstConfirmed != true || !mounted) {
+      return;
+    }
+
+    final finalConfirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Подтвердите удаление'),
+            content: const Text(
+              'Это действие удалит ваш аккаунт Leemon Boss. Для подтверждения нажмите «Удалить навсегда».',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Отмена'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFE53935),
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Удалить навсегда'),
+              ),
+            ],
+          ),
+    );
+
+    if (finalConfirmed != true || !mounted) {
+      return;
+    }
+
+    setState(() => _isDeletingAccount = true);
+    try {
+      await context.read<SessionCubit>().deleteAccount();
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } on AppException catch (exception) {
+      _showDeletionError(exception.message);
+    } catch (_) {
+      _showDeletionError('Не удалось удалить аккаунт. Попробуйте ещё раз.');
+    } finally {
+      if (mounted) {
+        setState(() => _isDeletingAccount = false);
+      }
+    }
+  }
+
+  void _showDeletionError(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: const Color(0xFFE53935),
       ),
     );
   }
@@ -352,65 +480,6 @@ class _ProfileTableRow extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _OrganizationsSection extends StatelessWidget {
-  const _OrganizationsSection({required this.user});
-
-  final DirectorUser user;
-
-  @override
-  Widget build(BuildContext context) {
-    final titleStyle = Theme.of(context).textTheme.titleMedium?.copyWith(
-      color: const Color(0xFF202124),
-      fontWeight: FontWeight.w800,
-      height: 1.1,
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Организации', style: titleStyle),
-        const SizedBox(height: 10),
-        const Divider(height: 1, color: Color(0xFFE5E5E5)),
-        for (final organization in user.organizations)
-          Container(
-            constraints: const BoxConstraints(minHeight: 54),
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Color(0xFFE5E5E5))),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    organization.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: const Color(0xFF202124),
-                      fontWeight: FontWeight.w400,
-                      height: 1.1,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  organization.isActive ? 'Активна' : 'Неактивна',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color:
-                        organization.isActive
-                            ? const Color(0xFF1E8E3E)
-                            : const Color(0xFF66766D),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
     );
   }
 }

@@ -1,42 +1,21 @@
 import 'package:equatable/equatable.dart';
 import '../../../domain/entities/director_user.dart';
 
-enum SessionStatus {
-  checking,
-  unauthenticated,
-  authenticating,
-  authenticated,
-}
+enum SessionStatus { checking, unauthenticated, authenticating, authenticated }
 
 class SessionState extends Equatable {
-  const SessionState({
-    required this.status,
-    this.user,
-    this.errorMessage,
-  });
+  const SessionState({required this.status, this.user, this.errorMessage});
 
-  const SessionState.checking()
-      : this(
-          status: SessionStatus.checking,
-        );
+  const SessionState.checking() : this(status: SessionStatus.checking);
 
-  const SessionState.unauthenticated({
-    String? errorMessage,
-  }) : this(
-          status: SessionStatus.unauthenticated,
-          errorMessage: errorMessage,
-        );
+  const SessionState.unauthenticated({String? errorMessage})
+    : this(status: SessionStatus.unauthenticated, errorMessage: errorMessage);
 
   const SessionState.authenticating()
-      : this(
-          status: SessionStatus.authenticating,
-        );
+    : this(status: SessionStatus.authenticating);
 
   const SessionState.authenticated(DirectorUser user)
-      : this(
-          status: SessionStatus.authenticated,
-          user: user,
-        );
+    : this(status: SessionStatus.authenticated, user: user);
 
   final SessionStatus status;
   final DirectorUser? user;

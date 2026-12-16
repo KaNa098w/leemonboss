@@ -21,15 +21,17 @@ class DirectorAuthRemoteDataSource {
   final ApiClient _apiClient;
 
   Future<LoginResponseModel> login({
-    required String email,
+    required String login,
     required String password,
     required String deviceName,
   }) async {
+    final trimmedLogin = login.trim();
+    final isEmail = trimmedLogin.contains('@');
     try {
       final response = await _apiClient.dio.post<Map<String, dynamic>>(
         '/api/director/login',
         data: {
-          'email': email,
+          if (isEmail) 'email': trimmedLogin else 'phone': trimmedLogin,
           'password': password,
           'device_name': deviceName,
         },
@@ -40,7 +42,9 @@ class DirectorAuthRemoteDataSource {
       return LoginResponseModel(
         token: (data['token'] ?? '') as String,
         tokenType: (data['token_type'] ?? 'Bearer') as String,
-        user: DirectorUserModel.fromJson(data['user'] as Map<String, dynamic>? ?? const {}),
+        user: DirectorUserModel.fromJson(
+          data['user'] as Map<String, dynamic>? ?? const {},
+        ),
       );
     } on DioException catch (exception) {
       throw AppException.fromDioException(exception);

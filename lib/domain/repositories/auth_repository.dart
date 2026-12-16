@@ -2,7 +2,7 @@ import '../entities/director_user.dart';
 
 abstract class AuthRepository {
   Future<DirectorUser> login({
-    required String email,
+    required String login,
     required String password,
     required String deviceName,
   });
@@ -14,4 +14,6 @@ abstract class AuthRepository {
   Future<void> saveToken(String token);
 
   Future<void> clearToken();
+
+  Future<void> deleteAccount();
 }

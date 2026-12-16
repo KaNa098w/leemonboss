@@ -10,8 +10,6 @@ import 'auth/cubit/session_state.dart';
 import 'auth/login_page.dart';
 import 'main_shell.dart';
 
-import '../../core/theme/app_colors.dart';
-
 class LeemonBossApp extends StatelessWidget {
   const LeemonBossApp({super.key});
 
@@ -19,6 +17,12 @@ class LeemonBossApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final baseTheme = ThemeData(
       useMaterial3: true,
+      appBarTheme: const AppBarTheme(
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shadowColor: Colors.transparent,
+      ),
       colorScheme: ColorScheme.fromSeed(
         seedColor: AppColors.primary,
         brightness: Brightness.light,
@@ -27,7 +31,9 @@ class LeemonBossApp extends StatelessWidget {
         surface: Colors.white,
       ),
       scaffoldBackgroundColor: const Color(0xFFF6F4EE),
-      textTheme: GoogleFonts.manropeTextTheme(),
+      fontFamily: GoogleFonts.roboto().fontFamily,
+      textTheme: GoogleFonts.robotoTextTheme(),
+      primaryTextTheme: GoogleFonts.robotoTextTheme(),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white,
@@ -85,6 +91,7 @@ class LeemonBossApp extends StatelessWidget {
             restoreSessionUseCase: getIt(),
             loginDirectorUseCase: getIt(),
             logoutUseCase: getIt(),
+            deleteAccountUseCase: getIt(),
           )..restoreSession(),
       child: MaterialApp(
         title: AppConfig.appName,

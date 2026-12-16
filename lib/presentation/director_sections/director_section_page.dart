@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
 import '../../core/di/injection.dart';
 import '../../core/error/app_exception.dart';
@@ -10,10 +11,13 @@ import '../../domain/entities/director_organization.dart';
 import '../../domain/entities/director_pos.dart';
 import '../../domain/entities/director_store.dart';
 import '../dashboard/widgets/formaters.dart';
+import '../widgets/barcode_scanner_page.dart';
 import '../widgets/blue_filter_button.dart';
 import '../widgets/classic_date_picker_theme.dart';
 
 import '../../core/theme/app_colors.dart';
+import 'inventory_page.dart';
+import 'supply_page.dart';
 
 enum DirectorSection { cash, checks, warehouse }
 
@@ -34,7 +38,7 @@ class DirectorSectionPage extends StatefulWidget {
 }
 
 class _DirectorSectionPageState extends State<DirectorSectionPage> {
-  static const _warehousePerPage = 30;
+  static const _warehousePerPage = 15;
 
   final _apiClient = getIt<ApiClient>();
   final _authLocalDataSource = getIt<AuthLocalDataSource>();
@@ -43,6 +47,7 @@ class _DirectorSectionPageState extends State<DirectorSectionPage> {
   final _paymentDateFormatter = DateFormat('yyyy-MM-dd HH:mm:ss');
   final _checksSearchController = TextEditingController();
   final _warehouseSearchController = TextEditingController();
+  final _sectionScrollController = ScrollController();
 
   bool _isLoading = true;
   bool _isSubmittingPayment = false;
@@ -73,13 +78,28 @@ class _DirectorSectionPageState extends State<DirectorSectionPage> {
   @override
   void initState() {
     super.initState();
+    _sectionScrollController.addListener(_handleSectionScroll);
     _load();
+  }
+
+  void _handleSectionScroll() {
+    if (widget.section != DirectorSection.warehouse ||
+        !_sectionScrollController.hasClients) {
+      return;
+    }
+    final position = _sectionScrollController.position;
+    if (position.extentAfter < 320) {
+      _loadMoreWarehouse();
+    }
   }
 
   @override
   void dispose() {
     _checksSearchController.dispose();
     _warehouseSearchController.dispose();
+    _sectionScrollController
+      ..removeListener(_handleSectionScroll)
+      ..dispose();
     super.dispose();
   }
 
@@ -604,6 +624,19 @@ class _DirectorSectionPageState extends State<DirectorSectionPage> {
     await _load(reloadFilters: false);
   }
 
+  Future<void> _scanWarehouseBarcode() async {
+    final barcode = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(builder: (_) => const BarcodeScannerPage()),
+    );
+    if (barcode == null || !mounted) {
+      return;
+    }
+
+    _warehouseSearchController.text = barcode;
+    FocusManager.instance.primaryFocus?.unfocus();
+    await _submitWarehouseSearch();
+  }
+
   Future<void> _clearWarehouseSearch() async {
     if (_warehouseSearchController.text.isEmpty && _warehouseSearch.isEmpty) {
       return;
@@ -696,6 +729,105 @@ class _DirectorSectionPageState extends State<DirectorSectionPage> {
           SnackBar(content: Text('Не удалось загрузить товары: $error')),
         );
       }
+    }
+  }
+
+  Future<void> _openInventoryPage() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final organization = _selectedOrganization;
+    if (organization == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Выберите организацию')));
+      return;
+    }
+
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder:
+            (_) => InventoryPage(
+              organization: organization,
+              selectedStore: _selectedStore,
+            ),
+      ),
+    );
+  }
+
+  Future<void> _openSupplyPage() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final organization = _selectedOrganization;
+    if (organization == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Выберите организацию')));
+      return;
+    }
+
+    final mode = await chooseSupplyEntryMode(context);
+    if (!mounted || mode == null) return;
+
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder:
+            (_) => SupplyPage(
+              organization: organization,
+              selectedStore: _selectedStore,
+              initialMode: mode,
+            ),
+      ),
+    );
+  }
+
+  Future<void> _openProductsPage() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final organization = _selectedOrganization;
+    if (organization == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProductsPage(organizationId: organization.id),
+      ),
+    );
+    if (mounted) await _load(reloadFilters: false);
+  }
+
+  Future<void> _openProductEditor(Map<String, dynamic> warehouseItem) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final organization = _selectedOrganization;
+    final productId = _entityId(warehouseItem, const ['product_id', 'id']);
+    if (organization == null || productId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Не удалось определить товар')),
+      );
+      return;
+    }
+
+    Map<String, dynamic> product = warehouseItem;
+    try {
+      final token = await _requireToken();
+      final response = await _getMap(
+        token: token,
+        path: '/api/director/products/$productId',
+        query: {'organization_id': organization.id},
+      );
+      final data = response['data'];
+      if (data is Map) product = Map<String, dynamic>.from(data);
+    } on Object {
+      // Warehouse statistics often already contains the complete product.
+      // The editor will validate any field absent from this fallback payload.
+    }
+    if (!mounted) return;
+
+    final updated = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute<Map<String, dynamic>>(
+        builder:
+            (_) => ProductFormPage(
+              organizationId: organization.id,
+              product: product,
+            ),
+      ),
+    );
+    if (updated != null && mounted) {
+      await _load(reloadFilters: false);
     }
   }
 
@@ -846,6 +978,7 @@ class _DirectorSectionPageState extends State<DirectorSectionPage> {
             color: AppColors.primary,
             onRefresh: () => _load(reloadFilters: false),
             child: ListView(
+              controller: _sectionScrollController,
               physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.fromLTRB(
                 isChecksSection ? 6 : 16,
@@ -885,10 +1018,11 @@ class _DirectorSectionPageState extends State<DirectorSectionPage> {
                   _WarehouseSearchField(
                     controller: _warehouseSearchController,
                     hintText: 'Поиск товара',
+                    onScan: _scanWarehouseBarcode,
                     onSubmitted: _submitWarehouseSearch,
                     onClear: _clearWarehouseSearch,
                   ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 12),
                 ],
                 if (_isLoading) ...[
                   const SizedBox(height: 72),
@@ -962,13 +1096,43 @@ class _DirectorSectionPageState extends State<DirectorSectionPage> {
         ];
       case DirectorSection.warehouse:
         return [
-          _WarehouseStockTable(items: _dataList(payload.primary)),
+          _WarehouseActionEntry(
+            title: 'Инвентаризация',
+            icon: Icons.inventory_2_outlined,
+            onTap: _openInventoryPage,
+          ),
+          const SizedBox(height: 10),
+          _WarehouseActionEntry(
+            title: 'Приемка',
+            icon: Icons.move_to_inbox_outlined,
+            onTap: _openSupplyPage,
+          ),
+          const SizedBox(height: 10),
+          _WarehouseActionEntry(
+            title: 'Товары',
+            icon: Icons.shopping_bag_outlined,
+            onTap: _openProductsPage,
+          ),
+          const SizedBox(height: 18),
+          _WarehouseStockTable(
+            items: _dataList(payload.primary),
+            onItemTap: _openProductEditor,
+          ),
           if (_dataList(payload.primary).isNotEmpty &&
               _hasNextPage(payload.primary)) ...[
             const SizedBox(height: 14),
-            _WarehouseLoadMoreButton(
-              isLoading: _isLoadingWarehouseMore,
-              onTap: _loadMoreWarehouse,
+            Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child:
+                    _isLoadingWarehouseMore
+                        ? const CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFF1E88E5),
+                        )
+                        : null,
+              ),
             ),
           ],
         ];
@@ -1050,6 +1214,51 @@ class _DirectorSectionPageState extends State<DirectorSectionPage> {
   String _formatRange(DateTimeRange range) {
     final formatter = DateFormat('d MMMM', 'ru_RU');
     return '${formatter.format(range.start)} — ${formatter.format(range.end)}';
+  }
+}
+
+class _WarehouseActionEntry extends StatelessWidget {
+  const _WarehouseActionEntry({
+    required this.title,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String title;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final titleStyle = Theme.of(context).textTheme.titleMedium?.copyWith(
+      color: const Color(0xFF202124),
+      fontWeight: FontWeight.w800,
+      height: 1.1,
+    );
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: const Color(0xFF1E88E5), width: 1.2),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: const Color(0xFF1E88E5), size: 24),
+            const SizedBox(width: 12),
+            Expanded(child: Text(title, style: titleStyle)),
+            const Icon(
+              Icons.arrow_forward_rounded,
+              color: Color(0xFF1E88E5),
+              size: 22,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -1807,7 +2016,7 @@ class _SheetDropdown<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DropdownButtonFormField<T>(
-      value: value,
+      initialValue: value,
       items:
           items
               .map(
@@ -1840,12 +2049,14 @@ class _WarehouseSearchField extends StatelessWidget {
     required this.hintText,
     required this.onSubmitted,
     required this.onClear,
+    this.onScan,
   });
 
   final TextEditingController controller;
   final String hintText;
   final VoidCallback onSubmitted;
   final VoidCallback onClear;
+  final VoidCallback? onScan;
 
   @override
   Widget build(BuildContext context) {
@@ -1865,32 +2076,50 @@ class _WarehouseSearchField extends StatelessWidget {
                 color: Color(0xFF1E88E5),
                 size: 21,
               ),
-              suffixIcon: SizedBox(
-                width: value.text.isEmpty ? 48 : 92,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (value.text.isNotEmpty)
-                      IconButton(
-                        onPressed: onClear,
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: Color(0xFF1E88E5),
-                          size: 20,
+              suffixIcon:
+                  value.text.isEmpty && onScan == null
+                      ? null
+                      : SizedBox(
+                        width: onScan == null ? 92 : 138,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (value.text.isNotEmpty)
+                              IconButton(
+                                onPressed: onClear,
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  color: Color(0xFF1E88E5),
+                                  size: 20,
+                                ),
+                              ),
+                            if (value.text.isNotEmpty)
+                              IconButton(
+                                onPressed: onSubmitted,
+                                icon: const Icon(
+                                  Icons.arrow_forward_rounded,
+                                  color: Color(0xFF1E88E5),
+                                  size: 21,
+                                ),
+                              ),
+                            if (onScan != null)
+                              IconButton(
+                                tooltip: 'Сканировать штрихкод',
+                                onPressed: onScan,
+                                icon: SvgPicture.asset(
+                                  'assets/icons/scanner.svg',
+                                  width: 21,
+                                  height: 21,
+                                  colorFilter: const ColorFilter.mode(
+                                    Color(0xFF1E88E5),
+                                    BlendMode.srcIn,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                    IconButton(
-                      onPressed: onSubmitted,
-                      icon: const Icon(
-                        Icons.arrow_forward_rounded,
-                        color: Color(0xFF1E88E5),
-                        size: 21,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
               filled: false,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 12,
@@ -1918,50 +2147,11 @@ class _WarehouseSearchField extends StatelessWidget {
   }
 }
 
-class _WarehouseLoadMoreButton extends StatelessWidget {
-  const _WarehouseLoadMoreButton({
-    required this.isLoading,
-    required this.onTap,
-  });
-
-  final bool isLoading;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 42,
-      child: OutlinedButton(
-        onPressed: isLoading ? null : onTap,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFF1E88E5),
-          side: const BorderSide(color: Color(0xFF1E88E5), width: 1.2),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        ),
-        child:
-            isLoading
-                ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Color(0xFF1E88E5),
-                  ),
-                )
-                : const Text(
-                  'Показать еще',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-      ),
-    );
-  }
-}
-
 class _WarehouseStockTable extends StatelessWidget {
-  const _WarehouseStockTable({required this.items});
+  const _WarehouseStockTable({required this.items, required this.onItemTap});
 
   final List<Map<String, dynamic>> items;
+  final ValueChanged<Map<String, dynamic>> onItemTap;
 
   @override
   Widget build(BuildContext context) {
@@ -2022,16 +2212,18 @@ class _WarehouseStockTable extends StatelessWidget {
           ),
         ),
         const Divider(height: 1, color: Color(0xFFE5E5E5)),
-        for (final item in items) _WarehouseStockRow(item: item),
+        for (final item in items)
+          _WarehouseStockRow(item: item, onTap: () => onItemTap(item)),
       ],
     );
   }
 }
 
 class _WarehouseStockRow extends StatelessWidget {
-  const _WarehouseStockRow({required this.item});
+  const _WarehouseStockRow({required this.item, required this.onTap});
 
   final Map<String, dynamic> item;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -2041,67 +2233,70 @@ class _WarehouseStockRow extends StatelessWidget {
       height: 1.06,
     );
 
-    return Container(
-      constraints: const BoxConstraints(minHeight: 58),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Color(0xFFE5E5E5))),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            flex: 42,
-            child: Text(
-              _formatPlain(
-                _firstExistingValue(item, const [
-                  'name',
-                  'product_name',
-                  'item_name',
-                  'title',
-                ]),
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 58),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: Color(0xFFE5E5E5))),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              flex: 42,
+              child: Text(
+                _formatPlain(
+                  _firstExistingValue(item, const [
+                    'name',
+                    'product_name',
+                    'item_name',
+                    'title',
+                  ]),
+                ),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: style,
               ),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: style,
             ),
-          ),
-          Expanded(
-            flex: 8,
-            child: _FittedEndText(
-              text: _formatWarehouseQuantity(item),
-              style: style,
-            ),
-          ),
-          Expanded(
-            flex: 25,
-            child: _FittedEndText(
-              text: _formatMoney(
-                _firstExistingValue(item, const [
-                  'arrival_price',
-                  'arrival_cost',
-                  'cost_price',
-                  'purchase_price',
-                  'arrival_total',
-                ]),
+            Expanded(
+              flex: 8,
+              child: _FittedEndText(
+                text: _formatWarehouseQuantity(item),
+                style: style,
               ),
-              style: style,
             ),
-          ),
-          Expanded(
-            flex: 25,
-            child: _FittedEndText(
-              text: _formatMoney(
-                _firstExistingValue(item, const [
-                  'selling_total',
-                  'total_amount',
-                  'amount',
-                  'sum',
-                ]),
+            Expanded(
+              flex: 25,
+              child: _FittedEndText(
+                text: _formatMoney(
+                  _firstExistingValue(item, const [
+                    'arrival_price',
+                    'arrival_cost',
+                    'cost_price',
+                    'purchase_price',
+                    'arrival_total',
+                  ]),
+                ),
+                style: style,
               ),
-              style: style,
             ),
-          ),
-        ],
+            Expanded(
+              flex: 25,
+              child: _FittedEndText(
+                text: _formatMoney(
+                  _firstExistingValue(item, const [
+                    'selling_total',
+                    'total_amount',
+                    'amount',
+                    'sum',
+                  ]),
+                ),
+                style: style,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

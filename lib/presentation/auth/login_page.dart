@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../../core/di/injection.dart';
@@ -18,7 +19,7 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
+  final _loginController = TextEditingController();
   final _passwordController = TextEditingController();
   final _environmentService = getIt<ApiEnvironmentService>();
 
@@ -28,7 +29,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _loginController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -39,7 +40,7 @@ class _LoginPageState extends State<LoginPage> {
     }
 
     context.read<SessionCubit>().login(
-      email: _emailController.text,
+      login: _loginController.text,
       password: _passwordController.text,
     );
   }
@@ -264,39 +265,37 @@ class _LoginPageState extends State<LoginPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Center(
-            child: 
-              GestureDetector(
-                onTap: _handleLogoTap,
-                child: SvgPicture.asset(
-                  'assets/icons/leemonbl.svg',
-                  height: 35,
-                ),
-              ),
-       
+            child: GestureDetector(
+              onTap: _handleLogoTap,
+              child: SvgPicture.asset('assets/icons/leemonbl.svg', height: 35),
+            ),
           ),
-        
-          
 
           const SizedBox(height: 8),
 
           const SizedBox(height: 28),
           _LabeledField(
-            label: 'Email',
+            label: 'Email или телефон',
             child: TextFormField(
-              controller: _emailController,
+              controller: _loginController,
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
+              inputFormatters: const [_DirectorLoginInputFormatter()],
               decoration: const InputDecoration(
-                hintText: 'director@example.com',
+                hintText: 'director@example.com или +7 (777) 777 - 77 - 77',
               ),
               validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Введите email';
+                final login = value?.trim() ?? '';
+                if (login.isEmpty) {
+                  return 'Введите email или телефон';
                 }
-                if (!value.contains('@')) {
-                  return 'Некорректный email';
+                if (_looksLikeEmail(login)) {
+                  return null;
                 }
-                return null;
+                if (_phoneDigits(login).length >= 10) {
+                  return null;
+                }
+                return 'Введите корректный email или телефон';
               },
             ),
           ),
@@ -358,11 +357,10 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
           ),
-          SizedBox(height: 5,),
+          SizedBox(height: 5),
           SizedBox(
             width: double.infinity,
             child: OutlinedButton(
-              
               onPressed:
                   isLoading
                       ? null
@@ -387,6 +385,104 @@ class _LoginPageState extends State<LoginPage> {
       ),
     );
   }
+}
+
+class _DirectorLoginInputFormatter extends TextInputFormatter {
+  const _DirectorLoginInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = newValue.text;
+    if (text.contains('@') || RegExp(r'[a-zA-Z]').hasMatch(text)) {
+      return newValue;
+    }
+
+    final digits = _phoneDigits(text);
+    if (digits.isEmpty) {
+      return newValue;
+    }
+    final isDeleting = newValue.text.length < oldValue.text.length;
+    if (isDeleting && _normalizePhoneDigits(digits).length <= 1) {
+      return const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+    }
+    if (isDeleting && digits == _phoneDigits(oldValue.text)) {
+      final oldDigits = _phoneDigits(oldValue.text);
+      if (oldDigits.length <= 1) {
+        return const TextEditingValue(
+          text: '',
+          selection: TextSelection.collapsed(offset: 0),
+        );
+      }
+      final normalized = _normalizePhoneDigits(
+        oldDigits.substring(0, oldDigits.length - 1),
+      );
+      final formatted = _formatKazakhstanPhone(normalized);
+      return TextEditingValue(
+        text: formatted,
+        selection: TextSelection.collapsed(offset: formatted.length),
+      );
+    }
+
+    final normalized = _normalizePhoneDigits(digits);
+    final formatted = _formatKazakhstanPhone(normalized);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+bool _looksLikeEmail(String value) {
+  return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value);
+}
+
+String _phoneDigits(String value) => value.replaceAll(RegExp(r'\D'), '');
+
+String _normalizePhoneDigits(String digits) {
+  if (digits.startsWith('8')) {
+    return '7${digits.substring(1)}';
+  }
+  if (!digits.startsWith('7')) {
+    return '7$digits';
+  }
+  return digits;
+}
+
+String _formatKazakhstanPhone(String digits) {
+  final limited = digits.length > 11 ? digits.substring(0, 11) : digits;
+  final buffer = StringBuffer('+7');
+  final rest = limited.length > 1 ? limited.substring(1) : '';
+
+  if (rest.isEmpty) {
+    return buffer.toString();
+  }
+
+  buffer.write(' (');
+  buffer.write(rest.substring(0, rest.length < 3 ? rest.length : 3));
+  if (rest.length < 3) {
+    return buffer.toString();
+  }
+
+  buffer.write(')');
+  if (rest.length > 3) {
+    buffer.write(' ');
+    buffer.write(rest.substring(3, rest.length < 6 ? rest.length : 6));
+  }
+  if (rest.length > 6) {
+    buffer.write(' - ');
+    buffer.write(rest.substring(6, rest.length < 8 ? rest.length : 8));
+  }
+  if (rest.length > 8) {
+    buffer.write(' - ');
+    buffer.write(rest.substring(8, rest.length < 10 ? rest.length : 10));
+  }
+  return buffer.toString();
 }
 
 class LeadRegistrationPage extends StatefulWidget {

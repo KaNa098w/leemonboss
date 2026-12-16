@@ -79,14 +79,20 @@ class DashboardPage extends StatelessWidget {
                         subtitle: 'Прибыль и себестоимость по дням',
                       ),
                       const SizedBox(height: 12),
-                      ProfitChart(points: state.dashboard!.chartPoints),
+                      ProfitChart(
+                        points: state.dashboard!.chartPoints,
+                        period: state.period,
+                      ),
                       const SizedBox(height: 24),
                       const _SectionTitle(
                         title: 'Выручка',
                         subtitle: 'Динамика продаж за выбранный период',
                       ),
                       const SizedBox(height: 12),
-                      RevenueChart(points: state.dashboard!.chartPoints),
+                      RevenueChart(
+                        points: state.dashboard!.chartPoints,
+                        period: state.period,
+                      ),
                       const SizedBox(height: 24),
                       const _SectionTitle(
                         title: 'Топ категорий',
@@ -258,9 +264,10 @@ class _SectionTitle extends StatelessWidget {
       children: [
         Text(
           title,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w800,
-            color: const Color(0xFF183124),
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w900,
+            color: Colors.black,
+            fontSize: 20,
           ),
         ),
         const SizedBox(height: 4),
